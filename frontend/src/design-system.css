@@ -2221,6 +2221,7 @@ html[data-theme="dark"] .safehub-app .crm-table .crm-folder-row.is-expanded td {
 }
 @media (max-width: 700px) {
   .table-toolbar { align-items: flex-start; flex-direction: column; }
-  .crm-table-toolbar-actions { width: 100%; justify-content: flex-start; flex-wrap: wrap; }
+  .crm-table-toolbar-actions { width: 100%; justify-content: flex-start; flex-direction: row; flex-wrap: nowrap; }
+  .crm-table-toolbar-actions .btn { flex: 0 0 auto; white-space: nowrap; }
   .crm-table .crm-folder-row td { height: 50px; }
 }
