@@ -15,6 +15,7 @@ const nonEmptyPatch = <T extends z.ZodRawShape>(shape: T) => z.object(shape).par
 
 const clientFields = {
   nome: text(200), setor: optionalText(120), status_pipeline: text(50).optional(), responsavel_id: nullableId,
+  pasta_id: nullableId,
   pais: optionalText(120), site: z.string().max(500).nullable().optional(),
   origem_relacionamento: optionalText(120), endereco: z.string().max(500).nullable().optional(),
   observacoes: z.string().max(5000).nullable().optional(),
@@ -46,6 +47,8 @@ const eventFields = {
 const schemas: Array<{ method: string; path: RegExp; schema: z.ZodType }> = [
   { method: 'POST', path: /^\/clientes$/, schema: z.object({ ...clientFields, nome: text(200) }).strict() },
   { method: 'PATCH', path: /^\/clientes\/\d+$/, schema: nonEmptyPatch(clientFields) },
+  { method: 'POST', path: /^\/clientes\/pastas$/, schema: z.object({ nome: text(100) }).strict() },
+  { method: 'PATCH', path: /^\/clientes\/pastas\/\d+$/, schema: z.object({ nome: text(100) }).strict() },
   { method: 'POST', path: /^\/clientes\/\d+\/contatos$/, schema: z.object({ ...contactFields, nome: text(200) }).strict() },
   { method: 'PATCH', path: /^\/clientes\/\d+\/contatos\/\d+$/, schema: nonEmptyPatch(contactFields) },
   { method: 'POST', path: /^\/clientes\/\d+\/interacoes$/, schema: z.object({
@@ -100,7 +103,7 @@ export function validateOutgoingRequest(path: string, options: RequestInit): Req
   const parsed = entry.schema.safeParse(body);
   if (!parsed.success) {
     const labels: Record<string, string> = {
-      nome: 'Nome', titulo: 'Título', email: 'E-mail', telefone: 'Telefone', cargo: 'Cargo',
+      nome: 'Nome', titulo: 'Título', email: 'E-mail', telefone: 'Telefone', cargo: 'Cargo', pasta_id: 'Pasta',
       setor: 'Setor', pais: 'País', site: 'Site', endereco: 'Endereço', observacoes: 'Observações',
       status_pipeline: 'Status', responsavel_id: 'Responsável', cliente_id: 'Cliente', equipe_id: 'Equipe',
       projeto_id: 'Projeto', prazo: 'Prazo', valor_estimado: 'Valor estimado', previsao_fechamento: 'Previsão de fechamento',

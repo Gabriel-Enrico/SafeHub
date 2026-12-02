@@ -18,6 +18,12 @@ import {
   updateCliente,
 } from '../controllers/clientesController.js';
 import {
+  createPastaCliente,
+  deletePastaCliente,
+  listPastasClientes,
+  updatePastaCliente,
+} from '../controllers/pastasClientesController.js';
+import {
   createContatoCliente,
   deleteContatoCliente,
   listContatosCliente,
@@ -45,9 +51,57 @@ const clienteProperties = {
   origem_relacionamento: { type: ['string', 'null'], maxLength: 120 },
   endereco: { type: ['string', 'null'], maxLength: 500 },
   observacoes: { type: ['string', 'null'], maxLength: 5000 },
+  pasta_id: { type: ['integer', 'null'], minimum: 1 },
 };
 
 export default async function clientesRoutes(fastify: FastifyInstance) {
+  fastify.get('/clientes/pastas', listPastasClientes);
+  fastify.post<{ Body: { nome: string } }>(
+    '/clientes/pastas',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['nome'],
+          properties: { nome: { type: 'string', minLength: 1, maxLength: 100 } },
+          additionalProperties: false,
+        },
+      },
+    },
+    createPastaCliente
+  );
+  fastify.patch<{ Params: { id: string }; Body: { nome: string } }>(
+    '/clientes/pastas/:id',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: { id: { type: 'string', pattern: '^[1-9]\\d*$' } },
+        },
+        body: {
+          type: 'object',
+          required: ['nome'],
+          properties: { nome: { type: 'string', minLength: 1, maxLength: 100 } },
+          additionalProperties: false,
+        },
+      },
+    },
+    updatePastaCliente
+  );
+  fastify.delete<{ Params: { id: string } }>(
+    '/clientes/pastas/:id',
+    {
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          properties: { id: { type: 'string', pattern: '^[1-9]\\d*$' } },
+        },
+      },
+    },
+    deletePastaCliente
+  );
   fastify.get('/clientes/responsaveis', listResponsaveisClientes);
   fastify.get('/clientes/indicadores', getClientesIndicadores);
   const contatoParams = {

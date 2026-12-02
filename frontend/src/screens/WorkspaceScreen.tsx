@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -55,7 +56,10 @@ type Cliente = {
   status_pipeline: string | null;
   responsavel_id: number | null;
   responsavel_nome?: string | null;
+  pasta_id?: number | null;
+  pasta_nome?: string | null;
 };
+type ClientePasta = { id: number; nome: string; total_clientes: number };
 type ClienteResponsavel = { id: number; nome: string };
 type ClienteIndicadores = {
   total_clientes: number;
@@ -78,6 +82,7 @@ type ClienteDraft = {
   origem_relacionamento: string;
   status_pipeline: string;
   responsavel_id: string;
+  pasta_id: string;
 };
 type OportunidadeCard = {
   id: number;
@@ -318,7 +323,16 @@ function CustomersScreen({
     origem_relacionamento: '',
     status_pipeline: 'novo',
     responsavel_id: '',
+    pasta_id: '',
   });
+  const [folders, setFolders] = useState<ClientePasta[]>([]);
+  const [expandedFolderIds, setExpandedFolderIds] = useState<number[]>([]);
+  const [folderModalOpen, setFolderModalOpen] = useState(false);
+  const [folderDraft, setFolderDraft] = useState('');
+  const [editingFolder, setEditingFolder] = useState<ClientePasta | null>(null);
+  const [folderToDelete, setFolderToDelete] = useState<ClientePasta | null>(null);
+  const [folderSaving, setFolderSaving] = useState(false);
+  const [folderError, setFolderError] = useState('');
   const [indicators, setIndicators] = useState<ClienteIndicadores | null>(null);
   const [editing, setEditing] = useState<Cliente | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -332,6 +346,7 @@ function CustomersScreen({
   const [countryFilter, setCountryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [responsibleFilter, setResponsibleFilter] = useState('');
+  const [folderFilter, setFolderFilter] = useState('');
   const [lastInteractionFrom, setLastInteractionFrom] = useState('');
   const [lastInteractionTo, setLastInteractionTo] = useState('');
   const [pendingFilter, setPendingFilter] = useState('');
@@ -368,9 +383,30 @@ function CustomersScreen({
     }
   }, [token, onCountChange]);
 
+  const loadFolders = useCallback(async () => {
+    try {
+      const result = await apiRequest<{ data: ClientePasta[] }>(
+        token,
+        '/api/v1/clientes/pastas'
+      );
+      setFolders(result.data ?? []);
+      setFolderError('');
+    } catch (cause) {
+      setFolderError(
+        cause instanceof Error
+          ? cause.message
+          : 'Não foi possível carregar as pastas.'
+      );
+    }
+  }, [token]);
+
   useEffect(() => {
     void loadClients();
   }, [loadClients]);
+
+  useEffect(() => {
+    void loadFolders();
+  }, [loadFolders]);
 
   useEffect(() => {
     void apiRequest<{ data: ClienteResponsavel[] }>(
@@ -405,6 +441,10 @@ function CustomersScreen({
             friendlyStatus(client.status_pipeline) === statusFilter) &&
           (!responsibleFilter ||
             String(client.responsavel_id ?? '') === responsibleFilter) &&
+          (!folderFilter ||
+            (folderFilter === 'unfiled'
+              ? client.pasta_id === null || client.pasta_id === undefined
+              : String(client.pasta_id ?? '') === folderFilter)) &&
           (!lastInteractionFrom ||
             (client.ultima_interacao_em?.slice(0, 10) ?? '') >=
               lastInteractionFrom) &&
@@ -425,6 +465,7 @@ function CustomersScreen({
       countryFilter,
       statusFilter,
       responsibleFilter,
+      folderFilter,
       lastInteractionFrom,
       lastInteractionTo,
       pendingFilter,
@@ -465,6 +506,7 @@ function CustomersScreen({
       origem_relacionamento: '',
       status_pipeline: 'novo',
       responsavel_id: '',
+      pasta_id: '',
     });
     setModalOpen(true);
     setError('');
@@ -485,6 +527,7 @@ function CustomersScreen({
       responsavel_id: client.responsavel_id
         ? String(client.responsavel_id)
         : '',
+      pasta_id: client.pasta_id ? String(client.pasta_id) : '',
     });
     setModalOpen(true);
     setError('');
@@ -517,6 +560,7 @@ function CustomersScreen({
         responsavel_id: draft.responsavel_id
           ? Number(draft.responsavel_id)
           : null,
+        pasta_id: draft.pasta_id ? Number(draft.pasta_id) : null,
       };
       if (editing) {
         await apiRequest(token, `/api/v1/clientes/${editing.id}`, {
@@ -532,7 +576,7 @@ function CustomersScreen({
         setNotice('Cliente cadastrado.');
       }
       setModalOpen(false);
-      await loadClients();
+      await Promise.all([loadClients(), loadFolders()]);
     } catch (cause) {
       setError(
         cause instanceof Error
@@ -541,6 +585,58 @@ function CustomersScreen({
       );
     } finally {
       setSaving(false);
+    }
+  }
+
+  function openFolderEditor(folder?: ClientePasta) {
+    setEditingFolder(folder ?? null);
+    setFolderDraft(folder?.nome ?? '');
+    setFolderError('');
+    setFolderModalOpen(true);
+  }
+
+  async function saveFolder(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFolderSaving(true);
+    setFolderError('');
+    try {
+      await apiRequest(token, editingFolder
+        ? `/api/v1/clientes/pastas/${editingFolder.id}`
+        : '/api/v1/clientes/pastas', {
+        method: editingFolder ? 'PATCH' : 'POST',
+        body: JSON.stringify({ nome: folderDraft.trim() }),
+      });
+      setFolderModalOpen(false);
+      setNotice(editingFolder ? 'Pasta renomeada.' : 'Pasta criada.');
+      await Promise.all([loadFolders(), loadClients()]);
+    } catch (cause) {
+      setFolderError(
+        cause instanceof Error ? cause.message : 'Não foi possível salvar a pasta.'
+      );
+    } finally {
+      setFolderSaving(false);
+    }
+  }
+
+  async function deleteFolder() {
+    if (!folderToDelete) return;
+    setFolderSaving(true);
+    setFolderError('');
+    try {
+      await apiRequest(token, `/api/v1/clientes/pastas/${folderToDelete.id}`, {
+        method: 'DELETE',
+      });
+      setExpandedFolderIds((current) => current.filter((id) => id !== folderToDelete.id));
+      if (folderFilter === String(folderToDelete.id)) setFolderFilter('');
+      setFolderToDelete(null);
+      setNotice(`Pasta “${folderToDelete.nome}” excluída. Os clientes foram mantidos sem pasta.`);
+      await Promise.all([loadFolders(), loadClients()]);
+    } catch (cause) {
+      setFolderError(
+        cause instanceof Error ? cause.message : 'Não foi possível excluir a pasta.'
+      );
+    } finally {
+      setFolderSaving(false);
     }
   }
 
@@ -555,7 +651,7 @@ function CustomersScreen({
       });
       setClientToDelete(null);
       setNotice('Cliente excluído.');
-      await loadClients();
+      await Promise.all([loadClients(), loadFolders()]);
     } catch (cause) {
       setDeleteError(
         cause instanceof Error
@@ -568,6 +664,56 @@ function CustomersScreen({
   }
 
   const stages = ['Prospecção', 'Em contato', 'Proposta', 'Parceiro'];
+
+  function renderClientRow(client: Cliente) {
+    const owner = responsaveis.find((item) => item.id === client.responsavel_id);
+    return (
+      <tr className="crm-client-child-row" key={client.id}>
+        <td>
+          <input aria-label={`Selecionar ${client.nome}`} type="checkbox" />
+        </td>
+        <td>
+          <button className="crm-client-link" onClick={() => openRelationship(client)} type="button">
+            <span className="crm-org-avatar">
+              {client.nome.trim().slice(0, 1).toLocaleUpperCase('pt-BR')}
+            </span>
+            <span>
+              <strong>{client.nome}</strong>
+              <small>{client.site || client.setor || 'Organização'}</small>
+            </span>
+          </button>
+        </td>
+        <td>{client.setor || '—'}</td>
+        <td><span className="crm-country">{countryFlag(client.pais)} {client.pais || '—'}</span></td>
+        <td>
+          <span className={`status-pill crm-status-${friendlyStatus(client.status_pipeline).toLowerCase().replaceAll(' ', '-')}`}>
+            {friendlyStatus(client.status_pipeline)}
+          </span>
+        </td>
+        <td>
+          <span className="crm-table-owner">
+            {owner && <span className="crm-owner-avatar">{owner.nome.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toLocaleUpperCase('pt-BR')}</span>}
+            {owner?.nome ?? '—'}
+          </span>
+        </td>
+        <td>
+          <span className="crm-next-action">{client.proxima_acao || 'Nenhuma ação definida'}</span>
+          {client.ultima_interacao_em && <small className="crm-action-date">{new Date(client.ultima_interacao_em).toLocaleDateString('pt-BR')}</small>}
+        </td>
+        <td>{client.ultima_interacao_em ? new Date(client.ultima_interacao_em).toLocaleDateString('pt-BR') : '—'}</td>
+        <td className="table-actions">
+          <button aria-label={`Abrir ${client.nome}`} className="table-action" onClick={() => openRelationship(client)} type="button">⋮</button>
+          <button aria-label={`Excluir ${client.nome}`} className="table-action danger" disabled={isDeletingClient} onClick={() => { setClientToDelete(client); setDeleteError(''); setNotice(''); }} type="button">Excluir</button>
+        </td>
+      </tr>
+    );
+  }
+
+  function toggleFolder(folderId: number) {
+    setExpandedFolderIds((current) => current.includes(folderId)
+      ? current.filter((id) => id !== folderId)
+      : [...current, folderId]);
+  }
 
   if (relationshipClient)
     return (
@@ -590,15 +736,6 @@ function CustomersScreen({
         eyebrow="CRM · RELACIONAMENTO COMERCIAL"
         title="Clientes"
         description="Organizações, pessoas e histórico do relacionamento comercial."
-        action={
-          <button
-            className="btn btn-primary"
-            onClick={openCreate}
-            type="button"
-          >
-            <Icon name="plus" size={15} /> Novo cliente
-          </button>
-        }
       />
       {error && (
         <div className="workspace-alert" role="alert">
@@ -747,6 +884,17 @@ function CustomersScreen({
               </option>
             ))}
           </select>
+          <select
+            aria-label="Filtrar por pasta"
+            onChange={(event) => setFolderFilter(event.target.value)}
+            value={folderFilter}
+          >
+            <option value="">Todas as pastas</option>
+            <option value="unfiled">Sem pasta</option>
+            {folders.map((folder) => (
+              <option key={folder.id} value={folder.id}>{folder.nome}</option>
+            ))}
+          </select>
           <label>
             Interação desde
             <input
@@ -779,6 +927,7 @@ function CustomersScreen({
             countryFilter ||
             statusFilter ||
             responsibleFilter ||
+            folderFilter ||
             lastInteractionFrom ||
             lastInteractionTo ||
             pendingFilter) && (
@@ -790,6 +939,7 @@ function CustomersScreen({
                 setCountryFilter('');
                 setStatusFilter('');
                 setResponsibleFilter('');
+                setFolderFilter('');
                 setLastInteractionFrom('');
                 setLastInteractionTo('');
                 setPendingFilter('');
@@ -800,17 +950,26 @@ function CustomersScreen({
             </button>
           )}
         </div>
+        {folderError && <div className="workspace-alert crm-folder-alert" role="alert">{folderError}</div>}
         <div className="table-toolbar">
           <div>
             <strong>Clientes e organizações</strong>
             <span>
-              {filtered.length} de {clients.length} clientes
+              {clients.length} {clients.length === 1 ? 'cliente' : 'clientes'} em {folders.length} {folders.length === 1 ? 'pasta' : 'pastas'}
             </span>
+          </div>
+          <div className="crm-table-toolbar-actions">
+            <button className="btn btn-secondary" onClick={() => openFolderEditor()} type="button">
+              <Icon name="folder" size={15} /> Nova pasta
+            </button>
+            <button className="btn btn-primary" onClick={openCreate} type="button">
+              <Icon name="plus" size={15} /> Novo cliente
+            </button>
           </div>
         </div>
         {loading ? (
           <TableSkeleton columns={9} label="Carregando clientes" rows={6} />
-        ) : filtered.length === 0 ? (
+        ) : filtered.length === 0 && (clients.length > 0 || folders.length === 0) ? (
           <div className="table-state">
             {clients.length
               ? 'Nenhum cliente corresponde à busca.'
@@ -824,7 +983,7 @@ function CustomersScreen({
                   <th>
                     <input aria-label="Selecionar todos" type="checkbox" />
                   </th>
-                  <th>Cliente / Organização</th>
+                  <th>Pasta / Cliente</th>
                   <th>Setor</th>
                   <th>País</th>
                   <th>Status</th>
@@ -835,112 +994,40 @@ function CustomersScreen({
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((client) => {
-                  const owner = responsaveis.find(
-                    (item) => item.id === client.responsavel_id
-                  );
+                {folders
+                  .filter((folder) => !folderFilter || String(folder.id) === folderFilter)
+                  .map((folder) => {
+                  const folderClients = filtered.filter((client) => client.pasta_id === folder.id);
+                  const expanded = expandedFolderIds.includes(folder.id);
                   return (
-                    <tr key={client.id}>
-                      <td>
-                        <input
-                          aria-label={`Selecionar ${client.nome}`}
-                          type="checkbox"
-                        />
-                      </td>
-                      <td>
-                        <button
-                          className="crm-client-link"
-                          onClick={() => openRelationship(client)}
-                          type="button"
-                        >
-                          <span className="crm-org-avatar">
-                            {client.nome
-                              .trim()
-                              .slice(0, 1)
-                              .toLocaleUpperCase('pt-BR')}
-                          </span>
-                          <span>
-                            <strong>{client.nome}</strong>
-                            <small>
-                              {client.site || client.setor || 'Organização'}
-                            </small>
-                          </span>
-                        </button>
-                      </td>
-                      <td>{client.setor || '—'}</td>
-                      <td>
-                        <span className="crm-country">
-                          {countryFlag(client.pais)} {client.pais || '—'}
-                        </span>
-                      </td>
-                      <td>
-                        <span
-                          className={`status-pill crm-status-${friendlyStatus(client.status_pipeline).toLowerCase().replaceAll(' ', '-')}`}
-                        >
-                          {friendlyStatus(client.status_pipeline)}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="crm-table-owner">
-                          {owner && (
-                            <span className="crm-owner-avatar">
-                              {owner.nome
-                                .trim()
-                                .split(/\s+/)
-                                .slice(0, 2)
-                                .map((part) => part[0])
-                                .join('')
-                                .toLocaleUpperCase('pt-BR')}
-                            </span>
-                          )}
-                          {owner?.nome ?? '—'}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="crm-next-action">
-                          {client.proxima_acao || 'Nenhuma ação definida'}
-                        </span>
-                        {client.ultima_interacao_em && (
-                          <small className="crm-action-date">
-                            {new Date(
-                              client.ultima_interacao_em
-                            ).toLocaleDateString('pt-BR')}
-                          </small>
-                        )}
-                      </td>
-                      <td>
-                        {client.ultima_interacao_em
-                          ? new Date(
-                              client.ultima_interacao_em
-                            ).toLocaleDateString('pt-BR')
-                          : '—'}
-                      </td>
-                      <td className="table-actions">
-                        <button
-                          aria-label={`Abrir ${client.nome}`}
-                          className="table-action"
-                          onClick={() => openRelationship(client)}
-                          type="button"
-                        >
-                          ⋮
-                        </button>
-                        <button
-                          aria-label={`Excluir ${client.nome}`}
-                          className="table-action danger"
-                          disabled={isDeletingClient}
-                          onClick={() => {
-                            setClientToDelete(client);
-                            setDeleteError('');
-                            setNotice('');
-                          }}
-                          type="button"
-                        >
-                          Excluir
-                        </button>
-                      </td>
-                    </tr>
+                    <Fragment key={folder.id}>
+                      <tr className={`crm-folder-row${expanded ? ' is-expanded' : ''}`}>
+                        <td className="crm-folder-expand-cell">
+                          <button aria-label={`${expanded ? 'Recolher' : 'Expandir'} pasta ${folder.nome}`} aria-expanded={expanded} onClick={() => toggleFolder(folder.id)} type="button">
+                            <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={16} />
+                          </button>
+                        </td>
+                        <td>
+                          <div className="crm-folder-row-title"><Icon name="folder" size={19} /><strong>{folder.nome}</strong><span className="crm-folder-count">{folderClients.length} {folderClients.length === 1 ? 'cliente' : 'clientes'}</span></div>
+                        </td>
+                        <td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td>
+                        <td className="table-actions">
+                          <details className="crm-folder-menu">
+                            <summary aria-label={`Ações da pasta ${folder.nome}`}><Icon name="more" size={17} /></summary>
+                            <div>
+                              <button onClick={() => openFolderEditor(folder)} type="button">Renomear</button>
+                              <button className="danger" onClick={() => { setFolderToDelete(folder); setFolderError(''); }} type="button">Excluir pasta</button>
+                            </div>
+                          </details>
+                        </td>
+                      </tr>
+                      {expanded && folderClients.map(renderClientRow)}
+                    </Fragment>
                   );
                 })}
+                {filtered
+                  .filter((client) => client.pasta_id === null || client.pasta_id === undefined)
+                  .map(renderClientRow)}
               </tbody>
             </table>
           </div>
@@ -1073,6 +1160,18 @@ function CustomersScreen({
               </select>
             </label>
             <label>
+              Pasta
+              <select
+                onChange={(event) => setDraft({ ...draft, pasta_id: event.target.value })}
+                value={draft.pasta_id}
+              >
+                <option value="">Sem pasta</option>
+                {folders.map((folder) => (
+                  <option key={folder.id} value={folder.id}>{folder.nome}</option>
+                ))}
+              </select>
+            </label>
+            <label>
               Etapa do pipeline
               <select
                 onChange={(event) =>
@@ -1109,6 +1208,60 @@ function CustomersScreen({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {folderModalOpen && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !folderSaving)
+              setFolderModalOpen(false);
+          }}
+        >
+          <form className="client-modal folder-modal" onSubmit={(event) => void saveFolder(event)}>
+            <div className="client-modal-heading">
+              <div>
+                <span className="eyebrow">ORGANIZAÇÃO DE CLIENTES</span>
+                <h2>{editingFolder ? 'Renomear pasta' : 'Nova pasta'}</h2>
+              </div>
+              <button aria-label="Fechar" className="modal-close" onClick={() => setFolderModalOpen(false)} type="button">
+                <Icon name="close" size={17} />
+              </button>
+            </div>
+            {folderError && <div className="workspace-alert" role="alert">{folderError}</div>}
+            <label>
+              Nome da pasta
+              <input autoFocus maxLength={100} onChange={(event) => setFolderDraft(event.target.value)} required value={folderDraft} />
+            </label>
+            <p className="folder-modal-hint">Clientes sem pasta continuam disponíveis em “Sem pasta” e também podem ser cadastrados individualmente.</p>
+            <div className="modal-actions">
+              <button className="btn btn-ghost" disabled={folderSaving} onClick={() => setFolderModalOpen(false)} type="button">Cancelar</button>
+              <button className="btn btn-primary" disabled={folderSaving} type="submit">{folderSaving ? 'Salvando…' : editingFolder ? 'Salvar nome' : 'Criar pasta'}</button>
+            </div>
+          </form>
+        </div>
+      )}
+      {folderToDelete && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !folderSaving)
+              setFolderToDelete(null);
+          }}
+        >
+          <section aria-modal="true" className="client-modal delete-client-modal" role="alertdialog">
+            <div className="client-modal-heading">
+              <div><span className="eyebrow">ORGANIZAÇÃO DE CLIENTES</span><h2>Excluir pasta</h2></div>
+              <button aria-label="Fechar" className="modal-close" disabled={folderSaving} onClick={() => setFolderToDelete(null)} type="button"><Icon name="close" size={17} /></button>
+            </div>
+            <p>Tem certeza que deseja excluir a pasta <strong>{folderToDelete.nome}</strong>?</p>
+            <p className="delete-client-impact">Os clientes não serão excluídos. Eles ficarão sem pasta e continuarão disponíveis na lista.</p>
+            {folderError && <div className="workspace-alert" role="alert">{folderError}</div>}
+            <div className="modal-actions">
+              <button className="btn btn-ghost" disabled={folderSaving} onClick={() => setFolderToDelete(null)} type="button">Cancelar</button>
+              <button className="btn delete-client-confirm" disabled={folderSaving} onClick={() => void deleteFolder()} type="button">{folderSaving ? 'Excluindo…' : 'Excluir pasta'}</button>
+            </div>
+          </section>
         </div>
       )}
       {clientToDelete && (

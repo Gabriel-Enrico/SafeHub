@@ -14,6 +14,47 @@ const configurationError = supabase
   ? undefined
   : 'Configure VITE_SUPABASE_URL e VITE_SUPABASE_PUBLISHABLE_KEY no .env usado pelo build do frontend.';
 
+const SESSION_IDLE_LIMIT_MS = 30 * 60 * 1000;
+const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_ACTIVITY_WRITE_INTERVAL_MS = 30 * 1000;
+
+function sessionStorageKeys(userId: string) {
+  return {
+    startedAt: `safehub.session.startedAt.${userId}`,
+    lastActivityAt: `safehub.session.lastActivityAt.${userId}`,
+  };
+}
+
+function initializeSessionTiming(session: Session, signedInNow = false) {
+  const keys = sessionStorageKeys(session.user.id);
+  const now = Date.now();
+  const storedStart = Number(localStorage.getItem(keys.startedAt));
+  const signInDate = session.user.last_sign_in_at
+    ? Date.parse(session.user.last_sign_in_at)
+    : Number.NaN;
+  const startedAt = signedInNow
+    ? now
+    : Number.isFinite(storedStart) && storedStart > 0
+      ? storedStart
+      : Number.isFinite(signInDate)
+        ? signInDate
+        : now;
+  const storedActivity = Number(localStorage.getItem(keys.lastActivityAt));
+  const lastActivityAt = Number.isFinite(storedActivity) && storedActivity > 0
+    ? storedActivity
+    : now;
+
+  localStorage.setItem(keys.startedAt, String(startedAt));
+  localStorage.setItem(keys.lastActivityAt, String(lastActivityAt));
+  return { ...keys, startedAt, lastActivityAt };
+}
+
+function clearSessionTiming(userId: string) {
+  const keys = sessionStorageKeys(userId);
+  localStorage.removeItem(keys.startedAt);
+  localStorage.removeItem(keys.lastActivityAt);
+}
+
 async function validateSafeHubProfile(accessToken: string): Promise<void> {
   const response = await fetch(`${apiBaseUrl.replace(/\/$/, '')}/api/v1/usuarios/me`, {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -58,6 +99,26 @@ function AppRoutes() {
         return;
       }
 
+      const timing = initializeSessionTiming(nextSession);
+      const now = Date.now();
+      if (
+        now - timing.startedAt >= SESSION_MAX_AGE_MS ||
+        now - timing.lastActivityAt >= SESSION_IDLE_LIMIT_MS
+      ) {
+        activeUserIdRef.current = null;
+        setSession(null);
+        setLoginNotice(
+          now - timing.startedAt >= SESSION_MAX_AGE_MS
+            ? 'Sua sessão atingiu o limite de 7 dias. Entre novamente.'
+            : 'Sua sessão expirou por inatividade. Entre novamente.'
+        );
+        setIsInitializing(false);
+        window.setTimeout(() => {
+          void supabase?.auth.signOut({ scope: 'local' });
+        }, 0);
+        return;
+      }
+
       if (activeUserIdRef.current === nextSession.user.id) return;
 
       if (showLoading) setIsInitializing(true);
@@ -84,6 +145,9 @@ function AppRoutes() {
       if (event === 'TOKEN_REFRESHED' && nextSession) {
         return;
       }
+      if (event === 'SIGNED_IN' && nextSession) {
+        initializeSessionTiming(nextSession, true);
+      }
       if (event === 'USER_UPDATED' && nextSession && activeUserIdRef.current === nextSession.user.id) {
         setSession(nextSession);
         return;
@@ -98,6 +162,82 @@ function AppRoutes() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!session) return;
+
+    let isSigningOut = false;
+    let lastSavedActivityAt = 0;
+    const keys = sessionStorageKeys(session.user.id);
+
+    const expireSession = (reason: 'idle' | 'maximum') => {
+      if (isSigningOut) return;
+      isSigningOut = true;
+      activeUserIdRef.current = null;
+      setSession(null);
+      setIsInitializing(false);
+      setLoginNotice(
+        reason === 'maximum'
+          ? 'Sua sessão atingiu o limite de 7 dias. Entre novamente.'
+          : 'Sua sessão expirou por inatividade. Entre novamente.'
+      );
+      clearSessionTiming(session.user.id);
+      void supabase?.auth.signOut({ scope: 'local' });
+    };
+
+    const checkExpiration = () => {
+      const timing = initializeSessionTiming(session);
+      const now = Date.now();
+      if (now - timing.startedAt >= SESSION_MAX_AGE_MS) {
+        expireSession('maximum');
+      } else if (now - timing.lastActivityAt >= SESSION_IDLE_LIMIT_MS) {
+        expireSession('idle');
+      }
+    };
+
+    const recordActivity = () => {
+      const timing = initializeSessionTiming(session);
+      const now = Date.now();
+      if (now - timing.startedAt >= SESSION_MAX_AGE_MS) {
+        expireSession('maximum');
+        return;
+      }
+      if (now - timing.lastActivityAt >= SESSION_IDLE_LIMIT_MS) {
+        expireSession('idle');
+        return;
+      }
+      if (now - lastSavedActivityAt < SESSION_ACTIVITY_WRITE_INTERVAL_MS) return;
+      lastSavedActivityAt = now;
+      localStorage.setItem(keys.lastActivityAt, String(now));
+    };
+
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === keys.lastActivityAt) checkExpiration();
+    };
+    const interval = window.setInterval(checkExpiration, 15 * 1000);
+    const activityEvents: Array<keyof WindowEventMap> = [
+      'pointerdown',
+      'keydown',
+      'touchstart',
+      'scroll',
+    ];
+
+    activityEvents.forEach((eventName) =>
+      window.addEventListener(eventName, recordActivity, { passive: true })
+    );
+    document.addEventListener('visibilitychange', checkExpiration);
+    window.addEventListener('storage', onStorage);
+    checkExpiration();
+
+    return () => {
+      window.clearInterval(interval);
+      activityEvents.forEach((eventName) =>
+        window.removeEventListener(eventName, recordActivity)
+      );
+      document.removeEventListener('visibilitychange', checkExpiration);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [session]);
+
   async function handleSignIn(email: string, password: string) {
     if (!supabase) throw new Error(configurationError);
     const { data: authData, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -107,6 +247,7 @@ function AppRoutes() {
       }
       throw error;
     }
+    initializeSessionTiming(authData.session, true);
     try {
       await validateSafeHubProfile(authData.session.access_token);
     } catch (profileError) {
@@ -119,6 +260,7 @@ function AppRoutes() {
   }
 
   async function handleSignOut() {
+    if (session) clearSessionTiming(session.user.id);
     if (supabase) await supabase.auth.signOut();
     activeUserIdRef.current = null;
     setIsInitializing(false);

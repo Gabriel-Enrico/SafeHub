@@ -1,5 +1,7 @@
 import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
+import rateLimit from '@fastify/rate-limit';
 import Fastify from 'fastify';
 import { createDueDateNotifications } from './controllers/projetosController.js';
 import { requireAuthentication } from './middlewares/authentication.js';
@@ -18,7 +20,10 @@ import { usuariosRoutes } from './routes/usuariosRoutes.js';
 import { ApiError, errorResponse } from './utils/apiError.js';
 import { zodValidatorCompiler } from './validation/jsonSchemaToZod.js';
 
-const fastify = Fastify({ logger: true });
+const fastify = Fastify({
+  logger: true,
+  trustProxy: process.env.TRUST_PROXY === 'true',
+});
 fastify.setValidatorCompiler(zodValidatorCompiler);
 fastify.decorateRequest('user', null);
 
@@ -29,15 +34,38 @@ fastify.setErrorHandler((error, request, reply) => {
       .send(errorResponse(error.code, error.message, error.details));
   }
 
-  if ('validation' in error && error.validation) {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'validation' in error &&
+    Array.isArray(error.validation)
+  ) {
     return reply.code(400).send(
       errorResponse('VALIDATION_ERROR', 'Confira os campos informados.', {
-        fields: error.validation.map((issue) => ({
-          campo: issue.instancePath || issue.schemaPath,
-          mensagem: issue.message,
-        })),
+        fields: error.validation.map((issue: unknown) => {
+          const validationIssue = issue as {
+            instancePath?: string;
+            schemaPath?: string;
+            message?: string;
+          };
+          return {
+            campo: validationIssue.instancePath || validationIssue.schemaPath,
+            mensagem: validationIssue.message,
+          };
+        }),
       })
     );
+  }
+
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'statusCode' in error &&
+    error.statusCode === 429
+  ) {
+    return reply
+      .code(429)
+      .send(errorResponse('RATE_LIMITED', 'Muitas solicitações. Tente novamente em instantes.'));
   }
 
   request.log.error(error);
@@ -52,13 +80,33 @@ fastify.setNotFoundHandler((_request, reply) => {
     .send(errorResponse('NOT_FOUND', 'Endpoint não encontrado'));
 });
 
-const corsOrigins = (
-  process.env.CORS_ORIGINS ??
-  'http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://localhost:8080'
-)
+const isProduction = process.env.NODE_ENV === 'production';
+const configuredCorsOrigins = process.env.CORS_ORIGINS;
+
+if (isProduction && !configuredCorsOrigins?.trim()) {
+  throw new Error('CORS_ORIGINS precisa estar definido em produção.');
+}
+
+const corsOrigins = (configuredCorsOrigins ??
+  'http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://localhost:8080')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean);
+
+if (corsOrigins.includes('*')) {
+  throw new Error('CORS_ORIGINS não pode permitir qualquer origem.');
+}
+
+await fastify.register(helmet, {
+  contentSecurityPolicy: false,
+  hsts: isProduction,
+});
+await fastify.register(rateLimit, {
+  max: 180,
+  timeWindow: '1 minute',
+  errorResponseBuilder: () =>
+    errorResponse('RATE_LIMITED', 'Muitas solicitações. Tente novamente em instantes.'),
+});
 
 await fastify.register(cors, {
   origin: corsOrigins,

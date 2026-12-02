@@ -35,6 +35,17 @@ async function validateResponsavel(responsavelId: number | null | undefined) {
     );
 }
 
+async function validatePasta(pastaId: number | null | undefined) {
+  if (pastaId == null) return;
+  const result = await database.query(
+    'select 1 from public.pastas_clientes where id = $1',
+    [pastaId]
+  );
+  if (!result.rowCount) {
+    throw new ApiError(400, 'INVALID_CLIENT_FOLDER', 'Selecione uma pasta válida.');
+  }
+}
+
 export async function listClientes(
   request: FastifyRequest<{ Querystring: ClienteListQuery }>
 ) {
@@ -82,6 +93,7 @@ export async function listClientes(
   const [result, countResult] = await Promise.all([
     database.query<Cliente>(
       `select c.id, c.nome, c.setor, c.status_pipeline, c.responsavel_id, c.pais, c.site, c.origem_relacionamento,
+              c.pasta_id, pc.nome as pasta_nome,
               c.endereco, c.observacoes,
               coalesce((select string_agg(cc.nome, ' ')
                         from public.contatos_cliente cc
@@ -96,6 +108,7 @@ export async function listClientes(
                    join public.projetos p on p.id = t.projeto_id
                    where p.cliente_id = c.id and t.coluna_kanban <> 'concluida') as tarefas_pendentes
        from public.clientes c
+       left join public.pastas_clientes pc on pc.id = c.pasta_id
        ${whereClause}
        order by c.id desc
        limit $${values.length + 1} offset $${values.length + 2}`,
@@ -152,8 +165,11 @@ export async function getClienteById(
 ) {
   const id = parseId(request.params.id);
   const result = await database.query<Cliente>(
-    `select id, nome, setor, status_pipeline, responsavel_id, pais, site, origem_relacionamento, endereco, observacoes
-     from public.clientes where id = $1`,
+    `select c.id, c.nome, c.setor, c.status_pipeline, c.responsavel_id, c.pais, c.site, c.origem_relacionamento,
+            c.pasta_id, pc.nome as pasta_nome, c.endereco, c.observacoes
+     from public.clientes c
+     left join public.pastas_clientes pc on pc.id = c.pasta_id
+     where c.id = $1`,
     [id]
   );
 
@@ -179,6 +195,7 @@ export async function createCliente(
     origem_relacionamento = null,
     endereco = null,
     observacoes = null,
+    pasta_id = null,
   } = request.body;
   if (!nome.trim() || !status_pipeline.trim()) {
     throw new ApiError(400, 'VALIDATION_ERROR', 'Dados inválidos', {
@@ -203,6 +220,7 @@ export async function createCliente(
     }
   }
   await validateResponsavel(responsavel_id);
+  await validatePasta(pasta_id);
 
   const client = await database.connect();
   try {
@@ -214,9 +232,9 @@ export async function createCliente(
       'select coalesce(max(id), 0) + 1 as next_id from public.clientes'
     );
     const result = await client.query<Cliente>(
-      `insert into public.clientes (id, nome, setor, status_pipeline, responsavel_id, pais, site, origem_relacionamento, endereco, observacoes)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-       returning id, nome, setor, status_pipeline, responsavel_id, pais, site, origem_relacionamento, endereco, observacoes`,
+      `insert into public.clientes (id, nome, setor, status_pipeline, responsavel_id, pais, site, origem_relacionamento, endereco, observacoes, pasta_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       returning id, nome, setor, status_pipeline, responsavel_id, pais, site, origem_relacionamento, endereco, observacoes, pasta_id`,
       [
         idResult.rows[0].next_id,
         nome.trim(),
@@ -232,6 +250,7 @@ export async function createCliente(
         typeof observacoes === 'string'
           ? observacoes.trim() || null
           : observacoes,
+        pasta_id,
       ]
     );
     const actorResult = request.user?.id
@@ -266,6 +285,7 @@ export async function updateCliente(
     ['origem_relacionamento', 'origem_relacionamento'],
     ['endereco', 'endereco'],
     ['observacoes', 'observacoes'],
+    ['pasta_id', 'pasta_id'],
   ];
   const values: unknown[] = [];
   const assignments: string[] = [];
@@ -316,13 +336,15 @@ export async function updateCliente(
 
   if (request.body.responsavel_id !== undefined)
     await validateResponsavel(request.body.responsavel_id);
+  if (request.body.pasta_id !== undefined)
+    await validatePasta(request.body.pasta_id);
 
   values.push(id);
   const result = await database.query<Cliente>(
     `update public.clientes
       set ${assignments.join(', ')}
       where id = $${values.length}
-      returning id, nome, setor, status_pipeline, responsavel_id, pais, site, origem_relacionamento, endereco, observacoes`,
+      returning id, nome, setor, status_pipeline, responsavel_id, pais, site, origem_relacionamento, endereco, observacoes, pasta_id`,
     values
   );
 

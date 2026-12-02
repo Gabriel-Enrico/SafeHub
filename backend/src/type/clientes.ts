@@ -9,6 +9,8 @@ export interface Cliente {
   origem_relacionamento: string | null;
   endereco: string | null;
   observacoes: string | null;
+  pasta_id?: number | null;
+  pasta_nome?: string | null;
   contatos_busca?: string;
   proxima_acao?: string | null;
   ultima_interacao_em?: string | null;
@@ -24,6 +26,7 @@ export interface ClienteBody {
   origem_relacionamento?: string | null;
   endereco?: string | null;
   observacoes?: string | null;
+  pasta_id?: number | null;
 }
 
 export type ClientePatch = Partial<ClienteBody>;

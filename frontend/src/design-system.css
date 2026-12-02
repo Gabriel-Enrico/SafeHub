@@ -1974,3 +1974,253 @@ html[data-theme] .safehub-app * {
     transform 180ms ease,
     opacity 180ms ease;
 }
+
+/* Client folders */
+.safehub-app .crm-folder-section {
+  margin-bottom: 16px;
+  padding: 18px;
+  color: var(--apple-ink);
+  background: var(--apple-canvas);
+  border: 1px solid var(--apple-hairline);
+  border-radius: var(--apple-radius-md);
+}
+.crm-folder-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+.crm-folder-heading h2 {
+  margin: 4px 0;
+  font-size: 16px;
+}
+.crm-folder-heading p,
+.folder-modal-hint {
+  margin: 0;
+  color: var(--apple-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.crm-folder-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+.crm-folder-item,
+.crm-folder-card {
+  min-width: 0;
+  color: var(--apple-ink);
+  background: var(--apple-pearl);
+  border: 1px solid var(--apple-hairline);
+  border-radius: var(--apple-radius-sm);
+}
+.crm-folder-item {
+  display: flex;
+  width: 100%;
+  min-height: 62px;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.crm-folder-item > svg {
+  color: var(--apple-blue);
+}
+.crm-folder-item > span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.crm-folder-item strong,
+.crm-folder-item small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crm-folder-item strong { font-size: 12px; }
+.crm-folder-item small { color: var(--apple-muted); font-size: 10px; }
+.crm-folder-item:hover,
+.crm-folder-card:hover { border-color: var(--apple-blue); }
+.crm-folder-item[aria-pressed="true"],
+.crm-folder-card.is-active {
+  background: color-mix(in srgb, var(--apple-blue) 8%, var(--apple-canvas));
+  border-color: var(--apple-blue);
+}
+.crm-folder-card { overflow: hidden; }
+.crm-folder-card .crm-folder-item {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.crm-folder-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 0 9px 8px;
+}
+.crm-folder-actions button {
+  padding: 4px 7px;
+  color: var(--apple-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  font-size: 10px;
+}
+.crm-folder-actions button:hover { color: var(--apple-blue); background: var(--apple-canvas); }
+.crm-folder-actions button.danger:hover { color: var(--apple-error); }
+.crm-folder-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  color: var(--apple-blue);
+  background: var(--apple-info-bg);
+  border-radius: var(--apple-pill);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.crm-unfiled { color: var(--apple-muted); font-size: 11px; }
+.safehub-app .folder-modal {
+  grid-template-columns: 1fr;
+  color: var(--apple-ink);
+  background: var(--apple-canvas);
+  border-color: var(--apple-hairline);
+}
+.folder-modal-hint { grid-column: 1 / -1; }
+.safehub-app .folder-modal label { color: var(--apple-ink); }
+.safehub-app .folder-modal input {
+  color: var(--apple-ink);
+  background: var(--apple-pearl);
+  border-color: var(--apple-hairline);
+}
+html[data-theme="dark"] .safehub-app .crm-folder-item[aria-pressed="true"],
+html[data-theme="dark"] .safehub-app .crm-folder-card.is-active {
+  background: color-mix(in srgb, var(--apple-blue) 16%, var(--apple-canvas));
+}
+@media (max-width: 600px) {
+  .crm-folder-heading { align-items: flex-start; flex-direction: column; }
+  .crm-folder-list { grid-template-columns: 1fr; }
+}
+
+/* Pastas como grupos expansíveis dentro da lista principal de clientes. */
+.crm-table-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.crm-folder-alert { margin: 12px 16px 0; }
+.crm-table .crm-folder-row td {
+  height: 54px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  color: var(--apple-muted);
+  background: var(--apple-canvas);
+  border-bottom-color: var(--apple-divider);
+}
+.crm-table .crm-folder-row.is-expanded td {
+  color: var(--apple-ink);
+  background: color-mix(in srgb, var(--apple-blue) 8%, var(--apple-canvas));
+}
+.crm-folder-expand-cell { width: 42px; text-align: center !important; }
+.crm-folder-expand-cell button {
+  display: inline-grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  color: var(--apple-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+.crm-folder-expand-cell button:hover { color: var(--apple-blue); background: var(--apple-pearl); }
+.crm-folder-row-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  color: var(--apple-ink);
+}
+.crm-folder-row-title > svg { color: var(--apple-blue); }
+.crm-folder-row-title strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crm-folder-count {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  color: var(--apple-info);
+  background: var(--apple-info-bg);
+  border-radius: var(--apple-pill);
+  font-size: 10px;
+  font-weight: 500;
+}
+.crm-folder-menu { position: relative; display: inline-block; }
+.crm-folder-menu summary {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  color: var(--apple-muted);
+  border-radius: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+.crm-folder-menu summary::-webkit-details-marker { display: none; }
+.crm-folder-menu summary:hover,
+.crm-folder-menu[open] summary { color: var(--apple-ink); background: var(--apple-pearl); }
+.crm-folder-menu > div {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  right: 0;
+  display: grid;
+  min-width: 130px;
+  padding: 5px;
+  background: var(--apple-canvas);
+  border: 1px solid var(--apple-hairline);
+  border-radius: var(--apple-radius-sm);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .12);
+}
+.crm-folder-menu > div button {
+  padding: 8px 9px;
+  color: var(--apple-ink);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  font-size: 11px;
+}
+.crm-folder-menu > div button:hover { background: var(--apple-pearl); }
+.crm-folder-menu > div button.danger { color: var(--apple-error); }
+.crm-table .crm-client-child-row td { background: var(--apple-canvas); }
+.crm-client-child-row .crm-client-link { margin-left: 14px; }
+.crm-table .crm-client-child-row:hover td { background: var(--apple-pearl); }
+.safehub-app .crm-table td.table-actions {
+  display: table-cell;
+  width: 125px;
+  min-width: 125px;
+  padding-right: 14px;
+  text-align: right;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.safehub-app .crm-table td.table-actions > .table-action,
+.safehub-app .crm-table td.table-actions > .crm-folder-menu {
+  display: inline-flex;
+  vertical-align: middle;
+}
+.safehub-app .crm-table td.table-actions > .table-action + .table-action { margin-left: 6px; }
+.safehub-app .crm-table td.table-actions > .crm-folder-menu { margin-left: 6px; }
+html[data-theme="dark"] .safehub-app .crm-table .crm-folder-row.is-expanded td {
+  background: color-mix(in srgb, var(--apple-blue) 16%, var(--apple-canvas));
+}
+@media (max-width: 700px) {
+  .table-toolbar { align-items: flex-start; flex-direction: column; }
+  .crm-table-toolbar-actions { width: 100%; justify-content: flex-start; flex-wrap: wrap; }
+  .crm-table .crm-folder-row td { height: 50px; }
+}
