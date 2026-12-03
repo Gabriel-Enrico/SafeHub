@@ -170,9 +170,18 @@ export default async function editaisRoutes(fastify: FastifyInstance) {
     updateEditalChecklistItem
   );
 
-  fastify.post<{ Params: { editalId: string; itemId: string } }>(
+  fastify.post<{ Params: { editalId: string; itemId: string }; Body: { prazo?: string } }>(
     '/editais/:editalId/checklist/:itemId/tarefa',
-    { schema: { params: { ...checklistParams, required: ['editalId','itemId'] } } },
+    {
+      schema: {
+        params: { ...checklistParams, required: ['editalId','itemId'] },
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { prazo: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' } },
+        },
+      },
+    },
     createChecklistProjectTask
   );
 

@@ -2,16 +2,30 @@ import type { FastifyInstance } from 'fastify';
 import {
   createEvent,
   deleteEvent,
+  deleteEventByBody,
   disconnectOutlook,
   getOutlookStatus,
   listEvents,
   listCalendars,
   checkAvailability,
   updateEvent,
+  updateEventByBody,
 } from '../controllers/outlookEventsController.js';
 import { startOutlookConnection } from '../controllers/outlookController.js';
-import { createEventLink, deleteEventLink, listEventLinks } from '../controllers/outlookEventLinksController.js';
-import type { LinkBody } from '../controllers/outlookEventLinksController.js';
+import {
+  createEventLink,
+  createEventLinkByBody,
+  deleteEventLink,
+  deleteEventLinkByBody,
+  listEventLinks,
+  listEventLinksByBody,
+} from '../controllers/outlookEventLinksController.js';
+import type {
+  EventLinkCreateBody,
+  EventLinkDeleteBody,
+  EventLinkIdentityBody,
+  LinkBody,
+} from '../controllers/outlookEventLinksController.js';
 
 const dateTimeZone = {
   type: 'object',
@@ -92,6 +106,43 @@ export default async function outlookRoutes(fastify: FastifyInstance) {
   const eventLinkQuery = {
     type: 'object', properties: { calendarId: { type: 'string', minLength: 1, maxLength: 512 } }, additionalProperties: false,
   };
+  const eventLinkIdentityBody = {
+    type: 'object', required: ['event_id'], additionalProperties: false,
+    properties: {
+      event_id: { type: 'string', minLength: 1, maxLength: 512 },
+      calendar_id: { type: 'string', minLength: 1, maxLength: 512 },
+    },
+  };
+  const eventLinkCreateBody = {
+    type: 'object', required: ['event_id', 'vinculo_tipo', 'vinculo_id'], additionalProperties: false,
+    properties: {
+      event_id: { type: 'string', minLength: 1, maxLength: 512 },
+      calendar_id: { type: 'string', minLength: 1, maxLength: 512 },
+      vinculo_tipo: { type: 'string', enum: ['cliente', 'contato', 'interacao', 'projeto', 'tarefa_projeto', 'tarefa_cliente'] },
+      vinculo_id: { type: 'integer', minimum: 1 },
+    },
+  };
+  const eventLinkDeleteParams = {
+    type: 'object', required: ['linkId'], additionalProperties: false,
+    properties: { linkId: { type: 'string', pattern: '^[1-9]\\d*$' } },
+  };
+
+  fastify.post<{ Body: EventLinkIdentityBody }>(
+    '/integracoes/outlook/event-links/list',
+    { schema: { body: eventLinkIdentityBody } },
+    listEventLinksByBody
+  );
+  fastify.post<{ Body: EventLinkCreateBody }>(
+    '/integracoes/outlook/event-links',
+    { schema: { body: eventLinkCreateBody } },
+    createEventLinkByBody
+  );
+  fastify.delete<{ Params: { linkId: string }; Body: EventLinkDeleteBody }>(
+    '/integracoes/outlook/event-links/:linkId',
+    { schema: { params: eventLinkDeleteParams, body: eventLinkIdentityBody } },
+    deleteEventLinkByBody
+  );
+
   fastify.get<{ Params: { eventId: string }; Querystring: { calendarId?: string } }>(
     '/integracoes/outlook/events/:eventId/vinculos',
     { schema: { params: eventLinkParams, querystring: eventLinkQuery } }, listEventLinks
@@ -149,6 +200,26 @@ export default async function outlookRoutes(fastify: FastifyInstance) {
   );
 
   fastify.patch(
+    '/integracoes/outlook/events',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          required: ['event_id'],
+          minProperties: 2,
+          properties: {
+            event_id: { type: 'string', minLength: 1, maxLength: 512 },
+            calendar_id: { type: 'string', minLength: 1, maxLength: 512 },
+            ...eventProperties,
+          },
+          additionalProperties: false,
+        },
+      },
+    },
+    updateEventByBody
+  );
+
+  fastify.patch(
     '/integracoes/outlook/events/:eventId',
     {
       schema: {
@@ -167,6 +238,12 @@ export default async function outlookRoutes(fastify: FastifyInstance) {
       },
     },
     updateEvent
+  );
+
+  fastify.delete(
+    '/integracoes/outlook/events',
+    { schema: { body: { type: 'object', required: ['event_id'], additionalProperties: false, properties: { event_id: { type: 'string', minLength: 1, maxLength: 512 }, calendar_id: { type: 'string', minLength: 1, maxLength: 512 } } } } },
+    deleteEventByBody
   );
 
   fastify.delete(

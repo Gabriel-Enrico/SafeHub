@@ -112,6 +112,8 @@ export default function EditaisScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [taskDeadlineItem, setTaskDeadlineItem] = useState<ChecklistItem | null>(null);
+  const [taskDeadlineDraft, setTaskDeadlineDraft] = useState(getTodayDateString());
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [draft, setDraft] = useState({
@@ -364,15 +366,38 @@ export default function EditaisScreen() {
     }
   }
 
-  async function createTaskFromChecklist(item: ChecklistItem) {
+  async function saveChecklistTask(item: ChecklistItem, prazo?: string) {
     if (!selected) return;
     setSaving(true); setError(''); setNotice('');
     try {
-      const result = await api<{ tarefa_id: number }>(`/api/v1/editais/${selected.id}/checklist/${item.id}/tarefa`, { method: 'POST' });
+      const result = await api<{ tarefa_id: number }>(
+        `/api/v1/editais/${selected.id}/checklist/${item.id}/tarefa`,
+        { method: 'POST', body: JSON.stringify(prazo ? { prazo } : {}) }
+      );
       setNotice(`Tarefa #${result.tarefa_id} criada no projeto vinculado.`);
+      setTaskDeadlineItem(null);
       await loadChecklist(selected.id);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Não foi possível criar a tarefa do edital.'); }
     finally { setSaving(false); }
+  }
+
+  function createTaskFromChecklist(item: ChecklistItem) {
+    if (!selected) return;
+    const today = getTodayDateString();
+    if (item.prazo && item.prazo.slice(0, 10) < today) {
+      setTaskDeadlineItem(item);
+      setTaskDeadlineDraft(today);
+      setError('');
+      setNotice('');
+      return;
+    }
+    void saveChecklistTask(item);
+  }
+
+  async function submitPastDeadlineTask(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!taskDeadlineItem || !taskDeadlineDraft) return;
+    await saveChecklistTask(taskDeadlineItem, taskDeadlineDraft);
   }
 
   async function createResponse(event: SubmitEvent<HTMLFormElement>) {
@@ -848,6 +873,65 @@ export default function EditaisScreen() {
               ))
             )}
           </section>
+        </div>
+      )}
+
+      {taskDeadlineItem && (
+        <div
+          className="modal-backdrop"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !saving)
+              setTaskDeadlineItem(null);
+          }}
+        >
+          <form
+            className="client-modal edital-create-form"
+            onSubmit={(event) => void submitPastDeadlineTask(event)}
+          >
+            <div className="client-modal-heading">
+              <div>
+                <span className="eyebrow">TAREFA DO EDITAL</span>
+                <h2>Definir novo prazo</h2>
+              </div>
+              <button
+                aria-label="Fechar"
+                className="modal-close"
+                disabled={saving}
+                onClick={() => setTaskDeadlineItem(null)}
+                type="button"
+              >
+                <Icon name="close" size={17} />
+              </button>
+            </div>
+            <p>
+              O prazo original deste item foi {dateLabel(taskDeadlineItem.prazo)}. Escolha um prazo atual para a nova tarefa.
+              A data original do checklist será mantida.
+            </p>
+            <label>
+              Novo prazo
+              <input
+                autoFocus
+                min={getTodayDateString()}
+                onChange={(event) => setTaskDeadlineDraft(event.target.value)}
+                required
+                type="date"
+                value={taskDeadlineDraft}
+              />
+            </label>
+            <div className="modal-actions">
+              <button
+                className="btn btn-ghost"
+                disabled={saving}
+                onClick={() => setTaskDeadlineItem(null)}
+                type="button"
+              >
+                Cancelar
+              </button>
+              <button className="btn btn-primary" disabled={saving} type="submit">
+                {saving ? 'Criando…' : 'Criar tarefa'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

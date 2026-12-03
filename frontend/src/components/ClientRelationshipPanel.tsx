@@ -607,10 +607,12 @@ export default function ClientRelationshipPanel({
           try {
             await apiRequest(
               token,
-              `/api/v1/integracoes/outlook/events/${encodeURIComponent(calendarEvent.id)}/vinculos${calendarQuery}`,
+              '/api/v1/integracoes/outlook/event-links',
               {
                 method: 'POST',
                 body: JSON.stringify({
+                  event_id: calendarEvent.id,
+                  calendar_id: teamCalendarId,
                   vinculo_tipo: 'interacao',
                   vinculo_id: created.id,
                 }),

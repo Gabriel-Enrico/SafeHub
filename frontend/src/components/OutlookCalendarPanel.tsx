@@ -195,6 +195,7 @@ export default function OutlookCalendarPanel({ accessToken }: { accessToken: str
   const [view, setView] = useState<CalendarView>('week');
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));
   const [form, setForm] = useState<EventForm>(() => defaultForm());
+  const [originalAttendees, setOriginalAttendees] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -290,10 +291,17 @@ export default function OutlookCalendarPanel({ accessToken }: { accessToken: str
     return selectedCalendarId ? `?calendarId=${encodeURIComponent(selectedCalendarId)}` : '';
   }
 
+  function eventLinkIdentity(eventId: string) {
+    return {
+      event_id: eventId,
+      ...(selectedCalendarId ? { calendar_id: selectedCalendarId } : {}),
+    };
+  }
+
   async function loadEventLinks(eventId: string) {
-    const query = selectedCalendarQuery();
     const result = await request<{ data: OutlookEventLink[] }>(accessToken,
-      `/api/v1/integracoes/outlook/events/${encodeURIComponent(eventId)}/vinculos${query}`);
+      '/api/v1/integracoes/outlook/event-links/list',
+      { method: 'POST', body: JSON.stringify(eventLinkIdentity(eventId)) });
     setEventLinks(result.data ?? []);
   }
 
@@ -302,16 +310,16 @@ export default function OutlookCalendarPanel({ accessToken }: { accessToken: str
     const targetId = linkType === 'cliente' ? linkClientId : linkType === 'projeto' ? linkTargetId : linkTargetId;
     if (!targetId) return;
     await request(accessToken,
-      `/api/v1/integracoes/outlook/events/${encodeURIComponent(eventId)}/vinculos${selectedCalendarQuery()}`,
-      { method: 'POST', body: JSON.stringify({ vinculo_tipo: linkType, vinculo_id: Number(targetId) }) });
+      '/api/v1/integracoes/outlook/event-links',
+      { method: 'POST', body: JSON.stringify({ ...eventLinkIdentity(eventId), vinculo_tipo: linkType, vinculo_id: Number(targetId) }) });
     await loadEventLinks(eventId);
     setLinkTargetId('');
   }
 
   async function removeEventLink(linkId: number, eventId: string) {
     await request(accessToken,
-      `/api/v1/integracoes/outlook/events/${encodeURIComponent(eventId)}/vinculos/${linkId}${selectedCalendarQuery()}`,
-      { method: 'DELETE' });
+      `/api/v1/integracoes/outlook/event-links/${linkId}`,
+      { method: 'DELETE', body: JSON.stringify(eventLinkIdentity(eventId)) });
     await loadEventLinks(eventId);
   }
 
@@ -373,18 +381,30 @@ export default function OutlookCalendarPanel({ accessToken }: { accessToken: str
         start: { dateTime: localInputToUtc(form.start), timeZone: 'UTC' },
         end: { dateTime: localInputToUtc(form.end), timeZone: 'UTC' },
         location: { displayName: form.location.trim() },
-        attendees: form.attendees.split(',').map((address) => address.trim()).filter(Boolean)
-          .map((address) => ({ emailAddress: { address }, type: 'required' as const })),
+      };
+      const attendeesChanged = form.attendees.trim() !== originalAttendees;
+      const updateBody = {
+        ...body,
+        ...(attendeesChanged ? {
+          attendees: form.attendees.split(',').map((address) => address.trim()).filter(Boolean)
+            .map((address) => ({ emailAddress: { address }, type: 'required' as const })),
+        } : {}),
       };
       let savedEventId = editingId;
       if (editingId) {
-        await request(accessToken, `/api/v1/integracoes/outlook/events/${encodeURIComponent(editingId)}${selectedCalendarQuery()}`, {
-          method: 'PATCH', body: JSON.stringify(body),
+        await request(accessToken, '/api/v1/integracoes/outlook/events', {
+          method: 'PATCH',
+          body: JSON.stringify({ event_id: editingId, calendar_id: selectedCalendarId || undefined, ...updateBody }),
         });
         setNotice('Evento atualizado.');
       } else {
+        const createBody = {
+          ...body,
+          attendees: form.attendees.split(',').map((address) => address.trim()).filter(Boolean)
+            .map((address) => ({ emailAddress: { address }, type: 'required' as const })),
+        };
         const created = await request<{ id?: string }>(accessToken, `/api/v1/integracoes/outlook/events${selectedCalendarQuery()}`, {
-          method: 'POST', body: JSON.stringify(body),
+          method: 'POST', body: JSON.stringify(createBody),
         });
         savedEventId = created.id ?? null;
         setNotice('Evento criado.');
@@ -411,6 +431,7 @@ export default function OutlookCalendarPanel({ accessToken }: { accessToken: str
       location: event.location?.displayName ?? '',
       attendees: event.attendees?.map((attendee) => attendee.emailAddress.address).join(', ') ?? '',
     });
+    setOriginalAttendees(event.attendees?.map((attendee) => attendee.emailAddress.address).join(', ') ?? '');
     setShowForm(true);
     setAvailability(null);
     void loadEventLinks(event.id).catch((cause) => setError(cause instanceof Error ? cause.message : 'Falha ao carregar vínculos do evento.'));
@@ -421,8 +442,9 @@ export default function OutlookCalendarPanel({ accessToken }: { accessToken: str
     setIsSaving(true);
     setError('');
     try {
-      await request(accessToken, `/api/v1/integracoes/outlook/events/${encodeURIComponent(eventId)}${selectedCalendarQuery()}`, {
+      await request(accessToken, '/api/v1/integracoes/outlook/events', {
         method: 'DELETE',
+        body: JSON.stringify({ event_id: eventId, calendar_id: selectedCalendarId || undefined }),
       });
       setEvents((current) => current.filter((event) => event.id !== eventId));
       if (editingId === eventId) {
@@ -455,6 +477,7 @@ export default function OutlookCalendarPanel({ accessToken }: { accessToken: str
 
   function openNewEvent(date = anchor) {
     setEditingId(null);
+    setOriginalAttendees('');
     setForm(defaultForm(date));
     setShowForm(true);
     setEventLinks([]);

@@ -258,7 +258,10 @@ export async function listEditalChecklist(
 }
 
 export async function createChecklistProjectTask(
-  request: FastifyRequest<{ Params: { editalId: string; itemId: string } }>,
+  request: FastifyRequest<{
+    Params: { editalId: string; itemId: string };
+    Body: { prazo?: string };
+  }>,
   reply: FastifyReply
 ) {
   const editalId = parseId(request.params.editalId);
@@ -296,16 +299,17 @@ export async function createChecklistProjectTask(
     }
     await client.query('lock table public.tarefas in exclusive mode');
     const deadlineToday = await client.query<{today:string}>('select current_date::text as today');
-    validateTaskDeadline(row.prazo, deadlineToday.rows[0].today);
+    const taskDeadline = request.body?.prazo ?? row.prazo;
+    validateTaskDeadline(taskDeadline, deadlineToday.rows[0].today);
     const nextId = await client.query<{ id: number }>('select coalesce(max(id),0)+1 as id from public.tarefas');
     const task = await client.query<{ id: number }>(
       `insert into public.tarefas (id, projeto_id, titulo, descricao, prioridade, prazo, coluna_kanban, criado_por)
        values ($1,$2,$3,$4,'media',$5,'a_fazer',$6) returning id`,
-      [nextId.rows[0].id, row.projeto_id, row.titulo, row.descricao, row.prazo, userId]);
+      [nextId.rows[0].id, row.projeto_id, row.titulo, row.descricao, taskDeadline, userId]);
     if (row.responsavel_id) await client.query('insert into public.tarefa_responsavel (tarefa_id, usuario_id) values ($1,$2) on conflict do nothing', [task.rows[0].id,row.responsavel_id]);
     await client.query(`insert into public.tarefa_historico (origem,tarefa_id,usuario_id,status_anterior,status_novo) values ('projeto',$1,$2,null,'a_fazer')`, [task.rows[0].id,userId]);
     await client.query('update public.edital_checklist set tarefa_projeto_id=$1 where id=$2', [task.rows[0].id,itemId]);
-    await recordAudit(client, userId, 'tarefa_projeto', task.rows[0].id, 'criada_por_checklist_edital', { edital_id: editalId, checklist_id: itemId, titulo: row.titulo, prazo: row.prazo });
+    await recordAudit(client, userId, 'tarefa_projeto', task.rows[0].id, 'criada_por_checklist_edital', { edital_id: editalId, checklist_id: itemId, titulo: row.titulo, prazo: taskDeadline });
     if (row.responsavel_id) await client.query(
       `insert into public.notificacoes (usuario_id,tipo,titulo,mensagem,referencia_tipo,referencia_id,chave_deduplicacao)
        values ($1,'tarefa_atribuida',$2,$3,'projeto',$4,$5) on conflict (chave_deduplicacao) do nothing`,

@@ -138,11 +138,38 @@ export async function updateEvent(
   );
 }
 
+interface EventUpdateBody extends EventBody {
+  event_id: string;
+  calendar_id?: string;
+}
+
+export async function updateEventByBody(
+  request: FastifyRequest<{ Body: EventUpdateBody }>
+) {
+  const { event_id, calendar_id, ...event } = request.body;
+  const userId = authenticatedUserId(request);
+  validateEventSchedule(event);
+  return changeEvent(userId, event_id, event, calendar_id);
+}
+
 export async function deleteEvent(
   request: FastifyRequest<{ Params: EventParams }>,
   reply: FastifyReply
 ) {
   await removeEvent(authenticatedUserId(request), request.params.eventId,
     (request.query as { calendarId?: string }).calendarId);
+  return reply.code(204).send();
+}
+
+interface EventDeleteBody {
+  event_id: string;
+  calendar_id?: string;
+}
+
+export async function deleteEventByBody(
+  request: FastifyRequest<{ Body: EventDeleteBody }>,
+  reply: FastifyReply
+) {
+  await removeEvent(authenticatedUserId(request), request.body.event_id, request.body.calendar_id);
   return reply.code(204).send();
 }

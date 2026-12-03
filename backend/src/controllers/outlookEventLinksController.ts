@@ -6,6 +6,9 @@ import { listOutlookCalendars } from '../services/outlookGraph.js';
 type LinkType = 'cliente' | 'contato' | 'interacao' | 'projeto' | 'tarefa_projeto' | 'tarefa_cliente';
 type LinkQuery = { calendarId?: string };
 export type LinkBody = { vinculo_tipo: LinkType; vinculo_id: number };
+export type EventLinkIdentityBody = { event_id: string; calendar_id?: string };
+export type EventLinkCreateBody = EventLinkIdentityBody & LinkBody;
+export type EventLinkDeleteBody = EventLinkIdentityBody;
 type EventParams = { eventId: string };
 
 function parseId(value: string) {
@@ -54,9 +57,14 @@ async function verifyLinkAccess(type: LinkType, id: number, user: Awaited<Return
 }
 
 function eventIdentity(request: FastifyRequest<{ Params: EventParams; Querystring: LinkQuery }>) {
-  const calendarId = request.query.calendarId?.trim() || 'primary';
-  const eventId = request.params.eventId.trim();
+  return normalizeEventIdentity(request.params.eventId, request.query.calendarId);
+}
+
+function normalizeEventIdentity(rawEventId: string, rawCalendarId?: string) {
+  const calendarId = rawCalendarId?.trim() || 'primary';
+  const eventId = rawEventId.trim();
   if (!eventId || eventId.length > 512) throw new ApiError(400, 'VALIDATION_ERROR', 'Evento inválido.');
+  if (calendarId.length > 512) throw new ApiError(400, 'VALIDATION_ERROR', 'Calendário inválido.');
   return { calendarId, eventId };
 }
 
@@ -68,10 +76,8 @@ async function requireCalendarAccess(calendarId: string, userAuthId: string) {
   }
 }
 
-export async function listEventLinks(request: FastifyRequest<{ Params: EventParams; Querystring: LinkQuery }>) {
-  const user = await currentUser(request);
-  const { calendarId, eventId } = eventIdentity(request);
-  await requireCalendarAccess(calendarId, user.authId);
+async function listLinksForEvent(calendarId: string, eventId: string, userAuthId: string) {
+  await requireCalendarAccess(calendarId, userAuthId);
   const result = await database.query(
     `select l.id, l.vinculo_tipo, l.vinculo_id, l.criado_em,
        case l.vinculo_tipo
@@ -88,32 +94,78 @@ export async function listEventLinks(request: FastifyRequest<{ Params: EventPara
   return { data: result.rows };
 }
 
-export async function createEventLink(request: FastifyRequest<{ Params: EventParams; Querystring: LinkQuery; Body: LinkBody }>, reply: FastifyReply) {
+export async function listEventLinks(request: FastifyRequest<{ Params: EventParams; Querystring: LinkQuery }>) {
   const user = await currentUser(request);
   const { calendarId, eventId } = eventIdentity(request);
+  return listLinksForEvent(calendarId, eventId, user.authId);
+}
+
+export async function listEventLinksByBody(request: FastifyRequest<{ Body: EventLinkIdentityBody }>) {
+  const user = await currentUser(request);
+  const { calendarId, eventId } = normalizeEventIdentity(request.body.event_id, request.body.calendar_id);
+  return listLinksForEvent(calendarId, eventId, user.authId);
+}
+
+async function insertEventLink(
+  request: FastifyRequest,
+  identity: { calendarId: string; eventId: string },
+  body: LinkBody,
+  reply: FastifyReply
+) {
+  const user = await currentUser(request);
+  const { calendarId, eventId } = identity;
   await requireCalendarAccess(calendarId, user.authId);
-  const targetId = parseId(String(request.body.vinculo_id));
+  const targetId = parseId(String(body.vinculo_id));
   const kinds: LinkType[] = ['cliente', 'contato', 'interacao', 'projeto', 'tarefa_projeto', 'tarefa_cliente'];
-  if (!kinds.includes(request.body.vinculo_tipo)) throw new ApiError(400, 'VALIDATION_ERROR', 'Tipo de vínculo inválido.');
-  await verifyLinkAccess(request.body.vinculo_tipo, targetId, user);
+  if (!kinds.includes(body.vinculo_tipo)) throw new ApiError(400, 'VALIDATION_ERROR', 'Tipo de vínculo inválido.');
+  await verifyLinkAccess(body.vinculo_tipo, targetId, user);
   const result = await database.query(
     `insert into public.outlook_event_links (usuario_auth_id, calendar_id, event_id, vinculo_tipo, vinculo_id, criado_por)
      values ($1,$2,$3,$4,$5,$6)
      on conflict (calendar_id, event_id, vinculo_tipo, vinculo_id) do nothing
      returning id, vinculo_tipo, vinculo_id, criado_em`,
-    [user.authId, calendarId, eventId, request.body.vinculo_tipo, targetId, user.id]);
+    [user.authId, calendarId, eventId, body.vinculo_tipo, targetId, user.id]);
   return reply.code(201).send(result.rows[0] ?? { message: 'Vínculo já existente.' });
 }
 
-export async function deleteEventLink(request: FastifyRequest<{ Params: EventParams & { linkId: string }; Querystring: LinkQuery }>) {
+export async function createEventLink(request: FastifyRequest<{ Params: EventParams; Querystring: LinkQuery; Body: LinkBody }>, reply: FastifyReply) {
+  return insertEventLink(request, eventIdentity(request), request.body, reply);
+}
+
+export async function createEventLinkByBody(request: FastifyRequest<{ Body: EventLinkCreateBody }>, reply: FastifyReply) {
+  const { event_id, calendar_id, ...link } = request.body;
+  return insertEventLink(request, normalizeEventIdentity(event_id, calendar_id), link, reply);
+}
+
+async function removeEventLink(
+  request: FastifyRequest,
+  identity: { calendarId: string; eventId: string },
+  rawLinkId: string
+) {
   const user = await currentUser(request);
-  const { calendarId, eventId } = eventIdentity(request);
+  const { calendarId, eventId } = identity;
   await requireCalendarAccess(calendarId, user.authId);
-  const linkId = parseId(request.params.linkId);
+  const linkId = parseId(rawLinkId);
   const result = await database.query(
     `delete from public.outlook_event_links l where l.id=$1 and l.calendar_id=$2 and l.event_id=$3
        and (l.usuario_auth_id=$4 or $5::boolean) returning l.id`,
     [linkId, calendarId, eventId, user.authId, user.cargo === 'Administrador']);
   if (!result.rowCount) throw new ApiError(404, 'NOT_FOUND', 'Vínculo não encontrado.');
   return { message: 'Vínculo removido.' };
+}
+
+export async function deleteEventLink(request: FastifyRequest<{ Params: EventParams & { linkId: string }; Querystring: LinkQuery }>) {
+  return removeEventLink(request, eventIdentity(request), request.params.linkId);
+}
+
+export async function deleteEventLinkByBody(request: FastifyRequest<{
+  Params: { linkId: string };
+  Body: EventLinkDeleteBody;
+}>) {
+  const { event_id, calendar_id } = request.body;
+  return removeEventLink(
+    request,
+    normalizeEventIdentity(event_id, calendar_id),
+    request.params.linkId
+  );
 }
