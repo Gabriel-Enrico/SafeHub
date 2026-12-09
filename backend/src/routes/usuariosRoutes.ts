@@ -9,7 +9,7 @@ import {
   updateUsuario,
 } from '../controllers/usuariosController.js';
 import type { UsuarioInviteBody, UsuarioListQuery, UsuarioParams, UsuarioPatch } from '../type/usuarios.js';
-import { listAuditEvents } from '../controllers/auditoriaController.js';
+import { listAuditEvents, type AuditListQuerystring } from '../controllers/auditoriaController.js';
 import { getUsuarioPermissions, setUsuarioPermissions, MODULES } from '../controllers/usuarioPermissoesController.js';
 
 const idParams = {
@@ -33,9 +33,13 @@ export async function usuariosRoutes(fastify: FastifyInstance) {
       } },
     }, listUsuarios);
 
-    admin.get<{ Querystring: { limit?: string; entidade?: string } }>('/auditoria', {
+    admin.get<{ Querystring: AuditListQuerystring }>('/auditoria', {
       schema: { querystring: { type: 'object', additionalProperties: false, properties: {
-        limit: { type: 'string', pattern: '^\\d{1,3}$' }, entidade: { type: 'string', maxLength: 50 },
+        limit: { type: 'string', pattern: '^\\d{1,3}$' },
+        offset: { type: 'string', pattern: '^\\d{1,8}$' },
+        entidade: { type: 'string', maxLength: 50 },
+        cursor: { type: 'string', maxLength: 80 },
+        include_total: { type: 'string', enum: ['true', 'false'] },
       } } },
     }, listAuditEvents);
 

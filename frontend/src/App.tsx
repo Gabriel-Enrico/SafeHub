@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import './App.css';
 import './design-system.css';
-import { apiBaseUrl, supabase } from './lib/supabase';
+import { apiBaseUrl, clearStoredSupabaseSession, supabase } from './lib/supabase';
 import LoginScreen from './screens/LoginScreen';
 import ForgotPasswordScreen from './screens/ForgotPasswordScreen';
 import SetPasswordScreen from './screens/SetPasswordScreen';
@@ -134,7 +134,14 @@ function AppRoutes() {
         activeUserIdRef.current = null;
         setSession(null);
         setLoginNotice(error instanceof Error ? error.message : 'Acesso não autorizado.');
-        if (error instanceof Error && error.message.startsWith('Este usuário está desativado')) {
+        const isInvalidSession = error instanceof Error && error.message.startsWith('A sessão está inválida');
+        const isInactiveProfile = error instanceof Error && error.message.startsWith('Este usuário está desativado');
+        if (isInvalidSession || isInactiveProfile) {
+          clearSessionTiming(nextSession.user.id);
+        }
+        if (isInvalidSession) {
+          clearStoredSupabaseSession();
+        } else if (isInactiveProfile) {
           void supabase?.auth.signOut({ scope: 'local' });
         }
       } finally {
@@ -241,23 +248,13 @@ function AppRoutes() {
 
   async function handleSignIn(email: string, password: string) {
     if (!supabase) throw new Error(configurationError);
-    const { data: authData, error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) {
       if (error.message.toLowerCase().includes('banned')) {
         throw new Error('Este usuário está desativado. Peça a um administrador para reativar o acesso.');
       }
       throw error;
     }
-    initializeSessionTiming(authData.session, true);
-    try {
-      await validateSafeHubProfile(authData.session.access_token);
-    } catch (profileError) {
-      await supabase.auth.signOut({ scope: 'local' });
-      throw profileError;
-    }
-    setLoginNotice('');
-    activeUserIdRef.current = authData.session.user.id;
-    setSession(authData.session);
   }
 
   async function handleSignOut() {

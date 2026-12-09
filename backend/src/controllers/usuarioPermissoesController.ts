@@ -35,12 +35,19 @@ export async function setUsuarioPermissions(request:FastifyRequest<{Params:{id:s
   const client=await database.connect();
   try {
     await client.query('begin');
+    const previousResult=await client.query<{modulo:ModuleName;acao:string;permitido:boolean}>('select modulo,acao,permitido from public.usuario_modulo_permissoes where usuario_id=$1',[userId]);
+    const previousPermissions=new Map(previousResult.rows.map((item)=>[`${item.modulo}:${item.acao}`,item.permitido]));
+    const changes=Object.fromEntries(input.flatMap((item)=>{
+      const anterior={visualizar:previousPermissions.get(`${item.modulo}:visualizar`)??false,gerenciar:previousPermissions.get(`${item.modulo}:gerenciar`)??false};
+      const novo={visualizar:item.visualizar,gerenciar:item.gerenciar};
+      return anterior.visualizar===novo.visualizar&&anterior.gerenciar===novo.gerenciar?[]:[[item.modulo,{anterior,novo}]];
+    }));
     await client.query('delete from public.usuario_modulo_permissoes where usuario_id=$1',[userId]);
     for(const item of input) for(const [acao,permitido] of [['visualizar',item.visualizar],['gerenciar',item.gerenciar]] as const) {
       if(acao==='gerenciar'&&permitido&&!item.visualizar) throw new ApiError(400,'VALIDATION_ERROR','Gerenciar um módulo exige permissão para visualizar.');
       await client.query('insert into public.usuario_modulo_permissoes(usuario_id,modulo,acao,permitido,alterado_por) values($1,$2,$3,$4,$5)',[userId,item.modulo,acao,permitido,actor]);
     }
-    await recordAudit(client, actor, 'usuario_permissoes', userId, 'atualizadas', Object.fromEntries(input.map((item)=>[item.modulo,{visualizar:item.visualizar,gerenciar:item.gerenciar}])));
+    if(Object.keys(changes).length) await recordAudit(client, actor, 'usuario_permissoes', userId, 'atualizadas', changes);
     await client.query('commit');
   } catch(error) { await client.query('rollback'); throw error; }
   finally { client.release(); }

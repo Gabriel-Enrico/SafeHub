@@ -2,17 +2,26 @@ import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
 const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+const supabaseAuthStorageKey = supabaseUrl
+  ? `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`
+  : null;
 
 export const supabase =
   supabaseUrl && publishableKey
     ? createClient(supabaseUrl, publishableKey, {
         auth: {
+          storageKey: supabaseAuthStorageKey ?? undefined,
           autoRefreshToken: true,
           persistSession: true,
           detectSessionInUrl: true,
         },
       })
     : null;
+
+export function clearStoredSupabaseSession() {
+  if (!supabaseAuthStorageKey || typeof localStorage === 'undefined') return;
+  localStorage.removeItem(supabaseAuthStorageKey);
+}
 
 export const apiBaseUrl =
   import.meta.env.VITE_API_URL || 'http://localhost:3000';

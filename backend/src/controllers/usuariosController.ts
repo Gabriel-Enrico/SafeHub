@@ -194,10 +194,17 @@ export async function updateUsuario(
        returning id, nome, email, cargo, equipe_id, avatar, ativo`, values
     );
     const actor = request.user?.id ? await client.query<{ id: number }>('select id from public.usuarios where auth_user_id=$1', [request.user.id]) : { rows: [] as Array<{id:number}> };
-    await recordAudit(client, actor.rows[0]?.id ?? null, 'usuario', id, 'atualizado',
-      Object.fromEntries(Object.entries(request.body).map(([field,value]) => [field,{novo:value}])));
+    const updated = result.rows[0];
+    const changes = Object.fromEntries(fields.flatMap(([field]) =>
+      current[field] !== updated[field]
+        ? [[field, { anterior: current[field] ?? null, novo: updated[field] ?? null }]]
+        : []
+    ));
+    if (Object.keys(changes).length) {
+      await recordAudit(client, actor.rows[0]?.id ?? null, 'usuario', id, 'atualizado', changes);
+    }
     await client.query('commit');
-    return reply.send(result.rows[0]);
+    return reply.send(updated);
   } catch (error) {
     await client.query('rollback');
     if (authBanChange) {
