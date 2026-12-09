@@ -40,7 +40,7 @@ function initializeSessionTiming(session: Session, signedInNow = false) {
         ? signInDate
         : now;
   const storedActivity = Number(localStorage.getItem(keys.lastActivityAt));
-  const lastActivityAt = Number.isFinite(storedActivity) && storedActivity > 0
+  const lastActivityAt = !signedInNow && Number.isFinite(storedActivity) && storedActivity > 0
     ? storedActivity
     : now;
 
@@ -105,6 +105,7 @@ function AppRoutes() {
         now - timing.startedAt >= SESSION_MAX_AGE_MS ||
         now - timing.lastActivityAt >= SESSION_IDLE_LIMIT_MS
       ) {
+        clearSessionTiming(nextSession.user.id);
         activeUserIdRef.current = null;
         setSession(null);
         setLoginNotice(
