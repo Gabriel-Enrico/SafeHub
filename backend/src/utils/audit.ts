@@ -1,6 +1,6 @@
-import type { Pool, PoolClient } from 'pg';
-
-type Queryable = Pick<Pool | PoolClient, 'query'>;
+type Queryable = {
+  query(sql: string, values?: unknown[]): Promise<unknown>;
+};
 
 export async function recordAudit(
   queryable: Queryable,

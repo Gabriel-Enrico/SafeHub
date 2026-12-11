@@ -2317,6 +2317,17 @@ html[data-theme="dark"] .safehub-app .crm-table .crm-folder-row.is-expanded td {
   opacity: 0.6;
   cursor: not-allowed;
 }
+.safehub-app .delete-client-modal .delete-client-impact {
+  color: var(--apple-warning);
+  background: var(--apple-warning-bg);
+  border: 1px solid #ead49b;
+  border-radius: var(--apple-radius-sm);
+}
+html[data-theme="dark"] .safehub-app .delete-client-modal .delete-client-impact {
+  color: #ffe3a0;
+  background: #40351e;
+  border-color: #66552c;
+}
 html[data-theme="dark"] .safehub-app .admin-audit-pagination {
   background: #202023;
   border-top-color: #3a3a40;

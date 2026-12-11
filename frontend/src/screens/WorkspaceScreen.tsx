@@ -1299,9 +1299,8 @@ function CustomersScreen({
               desfeita.
             </p>
             <p className="delete-client-impact">
-              Contatos e tarefas vinculados são excluídos em cascata conforme as
-              migrations atuais. A exclusão também pode ser bloqueada se houver
-              outros vínculos protegidos no banco.
+              Contatos, interações, oportunidades, projetos, tarefas e
+              documentos vinculados a este cliente também serão excluídos.
             </p>
             {deleteError && (
               <div className="workspace-alert" role="alert">

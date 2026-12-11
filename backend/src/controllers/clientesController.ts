@@ -1,5 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { database } from '../config/database.js';
+import { getSupabaseAdmin } from '../config/supabaseAdmin.js';
 import type {
   Cliente,
   ClienteBody,
@@ -8,7 +9,9 @@ import type {
   ClientePatch,
 } from '../type/clientes.js';
 import { ApiError, errorResponse } from '../utils/apiError.js';
+import { deleteClientCascade } from '../utils/clientDelete.js';
 import { getPagination } from '../utils/pagination.js';
+import { PRIVATE_DOCUMENT_BUCKET } from '../utils/privateDocuments.js';
 import { recordAudit } from '../utils/audit.js';
 
 function parseId(rawId: string): number {
@@ -366,20 +369,69 @@ export async function deleteCliente(
   reply: FastifyReply
 ) {
   const id = parseId(request.params.id);
-  const previous = await database.query<{ nome: string }>('select nome from public.clientes where id=$1', [id]);
-  const result = await database.query<{ id: number }>(
-    `delete from public.clientes where id = $1 returning id`,
-    [id]
-  );
+  const client = await database.connect();
+  let deleted: Awaited<ReturnType<typeof deleteClientCascade>>;
 
-  if (result.rows.length === 0) {
-    return reply
-      .code(404)
-      .send(errorResponse('NOT_FOUND', 'Cliente não encontrado'));
+  try {
+    await client.query('begin');
+    const actorResult = request.user?.id
+      ? await client.query<{ id: number }>(
+          'select id from public.usuarios where auth_user_id=$1',
+          [request.user.id]
+        )
+      : { rows: [] as Array<{ id: number }> };
+    deleted = await deleteClientCascade(
+      client,
+      id,
+      actorResult.rows[0]?.id ?? null
+    );
+    if (!deleted) {
+      await client.query('rollback');
+      return reply
+        .code(404)
+        .send(errorResponse('NOT_FOUND', 'Cliente não encontrado'));
+    }
+    await client.query('commit');
+  } catch (error) {
+    await client.query('rollback').catch(() => {});
+    const pgError = error as { code?: string; table?: string; constraint?: string };
+    if (pgError?.code === '23503') {
+      request.log.warn(
+        {
+          clienteId: id,
+          table: pgError.table,
+          constraint: pgError.constraint,
+        },
+        'Exclusão de cliente bloqueada por chave estrangeira'
+      );
+      throw new ApiError(
+        409,
+        'CLIENT_DELETE_BLOCKED',
+        'Não foi possível excluir o cliente porque ainda existem registros vinculados no banco de dados.'
+      );
+    }
+    throw error;
+  } finally {
+    client.release();
   }
-  const actorResult = request.user?.id
-    ? await database.query<{ id: number }>('select id from public.usuarios where auth_user_id=$1', [request.user.id])
-    : { rows: [] as Array<{ id: number }> };
-  await recordAudit(database, actorResult.rows[0]?.id ?? null, 'cliente', id, 'excluido', { nome: previous.rows[0]?.nome ?? null });
+
+  if (deleted.storagePaths.length) {
+    try {
+      const storage = getSupabaseAdmin().storage.from(PRIVATE_DOCUMENT_BUCKET);
+      const { error: cleanupError } = await storage.remove(deleted.storagePaths);
+      if (cleanupError) {
+        request.log.warn(
+          { err: cleanupError, clienteId: id },
+          'Falha ao remover arquivos do cliente no Storage'
+        );
+      }
+    } catch (storageError) {
+      request.log.warn(
+        { err: storageError, clienteId: id },
+        'Storage indisponível para limpeza de arquivos do cliente excluído'
+      );
+    }
+  }
+
   return reply.code(204).send();
 }
